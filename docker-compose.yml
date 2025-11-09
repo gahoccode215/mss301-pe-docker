@@ -1,0 +1,129 @@
+services:
+  mssql:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    container_name: mssql
+    environment:
+      - ACCEPT_EULA=Y
+      - MSSQL_SA_PASSWORD=Sa12345@
+      - MSSQL_PID=Express
+    ports:
+      - "1433:1433"
+    volumes:
+      - mssql_data:/var/opt/mssql
+    networks:
+      - microservices-network
+
+  ms-account:
+    build:
+      context: ./MSAccount_SE173451
+      dockerfile: Dockerfile
+    container_name: ms-account
+    environment:
+      - SPRING_DATASOURCE_URL=jdbc:sqlserver://mssql:1433;databaseName=MSS301Summer25DBAccount;encrypt=true;trustServerCertificate=true
+      - SPRING_DATASOURCE_USERNAME=sa
+      - SPRING_DATASOURCE_PASSWORD=Sa12345@
+      - SPRING_JPA_HIBERNATE_DDL_AUTO=update
+    ports:
+      - "8081:8081"
+    depends_on:
+      - mssql
+    networks:
+      - microservices-network
+
+  ms-blindbox:
+    build:
+      context: ./MSBlindBox_SE173451
+      dockerfile: Dockerfile
+    container_name: ms-blindbox
+    environment:
+      - SPRING_DATASOURCE_URL=jdbc:sqlserver://mssql:1433;databaseName=MSS301Summer25DBBlindBox;encrypt=true;trustServerCertificate=true
+      - SPRING_DATASOURCE_USERNAME=sa
+      - SPRING_DATASOURCE_PASSWORD=Sa12345@
+      - SPRING_JPA_HIBERNATE_DDL_AUTO=update
+      - BRAND_SERVICE_URL=http://ms-brand:8083
+    ports:
+      - "8082:8082"
+    depends_on:
+      - mssql
+    networks:
+      - microservices-network
+
+  ms-brand:
+    build:
+      context: ./MSBrand_SE173451
+      dockerfile: Dockerfile
+    container_name: ms-brand
+    environment:
+      - SPRING_DATASOURCE_URL=jdbc:sqlserver://mssql:1433;databaseName=MSS301Summer25DBBrand;encrypt=true;trustServerCertificate=true
+      - SPRING_DATASOURCE_USERNAME=sa
+      - SPRING_DATASOURCE_PASSWORD=Sa12345@
+      - SPRING_JPA_HIBERNATE_DDL_AUTO=update
+    ports:
+      - "8083:8083"
+    depends_on:
+      - mssql
+    networks:
+      - microservices-network
+
+  api-gateway:
+    build:
+      context: ./APIGateway_SE173451
+      dockerfile: Dockerfile
+    container_name: api-gateway
+    environment:
+      # Route 0: Auth Service (Public)
+      - SPRING_CLOUD_GATEWAY_ROUTES[0].ID=account-service
+      - SPRING_CLOUD_GATEWAY_ROUTES[0].URI=http://ms-account:8081
+      - SPRING_CLOUD_GATEWAY_ROUTES[0].PREDICATES[0]=Path=/api/auth/**
+
+      # Route 1: BlindBox GET (Public)
+      - SPRING_CLOUD_GATEWAY_ROUTES[1].ID=blindbox-get-all
+      - SPRING_CLOUD_GATEWAY_ROUTES[1].URI=http://ms-blindbox:8082
+      - SPRING_CLOUD_GATEWAY_ROUTES[1].PREDICATES[0]=Path=/api/blindboxes
+      - SPRING_CLOUD_GATEWAY_ROUTES[1].PREDICATES[1]=Method=GET
+
+      # Route 2: BlindBox CRUD (Protected)
+      - SPRING_CLOUD_GATEWAY_ROUTES[2].ID=blindbox-crud
+      - SPRING_CLOUD_GATEWAY_ROUTES[2].URI=http://ms-blindbox:8082
+      - SPRING_CLOUD_GATEWAY_ROUTES[2].PREDICATES[0]=Path=/api/blindboxes/**
+      - SPRING_CLOUD_GATEWAY_ROUTES[2].FILTERS[0]=AuthenticationFilter
+
+      # Route 3: Brand Service (Protected)
+      - SPRING_CLOUD_GATEWAY_ROUTES[3].ID=brand-service
+      - SPRING_CLOUD_GATEWAY_ROUTES[3].URI=http://ms-brand:8083
+      - SPRING_CLOUD_GATEWAY_ROUTES[3].PREDICATES[0]=Path=/api/brands/**
+      - SPRING_CLOUD_GATEWAY_ROUTES[3].FILTERS[0]=AuthenticationFilter
+
+      # CORS Configuration
+      - SPRING_CLOUD_GATEWAY_GLOBALCORS_CORS_CONFIGURATIONS.[/**].ALLOWED_ORIGINS=http://localhost:5173
+      - SPRING_CLOUD_GATEWAY_GLOBALCORS_CORS_CONFIGURATIONS.[/**].ALLOWED_METHODS=GET,POST,PUT,DELETE,OPTIONS
+      - SPRING_CLOUD_GATEWAY_GLOBALCORS_CORS_CONFIGURATIONS.[/**].ALLOWED_HEADERS=*
+      - SPRING_CLOUD_GATEWAY_GLOBALCORS_CORS_CONFIGURATIONS.[/**].ALLOW_CREDENTIALS=true
+
+      # JWT Secret
+      - JWT_SECRET=6Ll3jZc7j0YtjFtw8-90lEYoyW8dsRimCvkA0IKmDOlcaFJzvAiShh-oXuAB_glQ4XvTwZsio4bhNxv91a2smg
+    ports:
+      - "8080:8080"
+    depends_on:
+      - ms-account
+      - ms-blindbox
+      - ms-brand
+    networks:
+      - microservices-network
+
+  frontend:
+    build: ./MSFE_SE173451
+    container_name: frontend
+    ports:
+      - "5173:5173"
+    depends_on:
+      - api-gateway
+    networks:
+      - microservices-network
+
+networks:
+  microservices-network:
+    driver: bridge
+
+volumes:
+  mssql_data:
